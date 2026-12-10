@@ -826,3 +826,6 @@ label.btn.small { display: inline-block; }
 .switch-row input:checked { background: var(--owned); border-color: var(--owned); }
 .switch-row input:checked::after { transform: translateX(20px); }
 .version .v-name .mono { white-space: nowrap; }
+
+.cm-langs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.cm-langs .chip { text-decoration: none; padding: 4px 10px; font-size: 12px; }

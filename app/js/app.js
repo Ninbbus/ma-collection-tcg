@@ -62,8 +62,15 @@
   };
   const SLOTS = 12; // cartes par page de binder
   const SET_PAGE = 60;
-  const APP_VERSION = "2.0";
+  const APP_VERSION = "2.1";
   const CHANGELOG = [
+    {
+      v: "2.1",
+      date: "10 décembre 2026",
+      items: [
+        "Fiche carte : boutons « Offres en EN / FR / CN… » pour ouvrir la page Cardmarket filtrée sur une langue, et voir le vrai prix de ta langue",
+      ],
+    },
     {
       v: "2.0",
       date: "10 décembre 2026",
@@ -214,9 +221,11 @@
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
   };
   // Recherche Cardmarket préremplie (aucune source ne donne l'adresse exacte de chaque carte).
-  function cardmarketURL(game, card) {
+  // Codes de langue de Cardmarket (filtre « language » des pages produit).
+  const CM_LANG = { EN: 1, FR: 2, DE: 3, ES: 4, IT: 5, CN: 6, JP: 7 };
+  function cardmarketURL(game, card, lang) {
     // Page exacte de la carte grâce à la redirection officielle de Cardmarket par n° de produit.
-    if (card.cm) return `https://www.cardmarket.com/fr/${CARDMARKET[game]}/Products?idProduct=${card.cm}`;
+    if (card.cm) return `https://www.cardmarket.com/fr/${CARDMARKET[game]}/Products?idProduct=${card.cm}${CM_LANG[lang] ? `&language=${CM_LANG[lang]}` : ""}`;
     const name = String(card.name || "")
       .replace(/\s*\((alternate art|alt art|signature|signed|overnumbered|showcase)[^)]*\)/gi, "")
       .trim();
@@ -1349,6 +1358,14 @@
             <span>${qty ? `<b style="color:var(--owned)">${qty} possédée${qty > 1 ? "s" : ""}</b>` : "Pas encore possédée"}${value ? ` · ${eur(value)}` : ""}</span>
           </div>
           <a class="btn small cm-link" href="${esc(cardmarketURL(game, card))}" target="_blank" rel="noopener">${card.cm ? "Voir la carte sur Cardmarket" : "Chercher sur Cardmarket"} ${ICON.ext}</a>
+          ${
+            card.cm
+              ? `<div class="cm-langs"><span>Offres en</span>${g.langs
+                  .filter((l) => CM_LANG[l])
+                  .map((l) => `<a class="chip" href="${esc(cardmarketURL(game, card, l))}" target="_blank" rel="noopener">${l}</a>`)
+                  .join("")}</div>`
+              : ""
+          }
         </div>
       </div>
 
