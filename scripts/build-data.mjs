@@ -564,6 +564,29 @@ async function attachCardmarket(game, sets) {
     console.log(`  Catalogue Cardmarket ${game} indisponible (${e.message})`);
   }
   if (game === "riftbound") await attachRiftbound(sets, products);
+  // ---- DIAGNOSTIC TEMPORAIRE (versions Riftbound et guide des prix) ----
+  if (process.env.GITHUB_ACTIONS && game === "riftbound") {
+    const enc = (t) => String(t).slice(0, 3800).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    let guide = null;
+    try {
+      guide = await getJSON(`https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_22.json`, { tries: 2 });
+    } catch (e) {
+      console.log(`::notice title=DIAG guide::${enc(e.message)}`);
+    }
+    const pg = new Map((guide?.priceGuides || guide || []).map?.((g) => [g.idProduct, g]) || []);
+    console.log(`::notice title=DIAG guide clés::${enc(JSON.stringify(Object.keys(guide || {})) + "\n" + JSON.stringify((guide?.priceGuides || [])[0]))}`);
+    console.log(`::notice title=DIAG produit::${enc(JSON.stringify(products[0]) + "\n" + JSON.stringify(products[products.length - 1]))}`);
+    const groups = new Map();
+    for (const p of products) {
+      const k = `${p.idExpansion}|${baseName(p.name)}`;
+      groups.set(k, [...(groups.get(k) || []), p]);
+    }
+    const multi = [...groups.values()].filter((l) => l.length >= 3).slice(0, 14);
+    console.log(`::notice title=DIAG versions (${[...groups.values()].filter((l) => l.length > 1).length} cartes multi-produits)::${enc(multi.map((l) => l.map((p) => `${p.idProduct} «${p.name}» exp ${p.idExpansion} trend ${pg.get(p.idProduct)?.trend ?? "?"}`).join("\n")).join("\n--\n"))}`);
+    const ven = sets.find((x) => x.id === "ven") || sets[0];
+    const samp = ven.cards.filter((c) => c.sig || c.ovr || c.aa).slice(0, 12).map((c) => `${c.id} ${c.name} cm=${c.cm}`);
+    console.log(`::notice title=DIAG nos variantes::${enc(samp.join("\n"))}`);
+  }
   if (game === "yugioh" && products.length) attachYugioh(sets, products);
   const all = sets.flatMap((s) => s.cards);
   const n = all.filter((c) => c.cm).length;
