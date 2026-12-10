@@ -62,8 +62,16 @@
   };
   const SLOTS = 12; // cartes par page de binder
   const SET_PAGE = 60;
-  const APP_VERSION = "1.8";
+  const APP_VERSION = "1.9";
   const CHANGELOG = [
+    {
+      v: "1.9",
+      date: "10 décembre 2026",
+      items: [
+        "Le bouton Cardmarket ouvre directement la page de la carte (plus de recherche par nom), grâce au catalogue officiel de Cardmarket",
+        "Les cartes sans correspondance gardent la recherche par nom (« Chercher sur Cardmarket »)",
+      ],
+    },
     {
       v: "1.8",
       date: "13 novembre 2026",
@@ -196,6 +204,8 @@
   };
   // Recherche Cardmarket préremplie (aucune source ne donne l'adresse exacte de chaque carte).
   function cardmarketURL(game, card) {
+    // Page exacte de la carte grâce à la redirection officielle de Cardmarket par n° de produit.
+    if (card.cm) return `https://www.cardmarket.com/fr/${CARDMARKET[game]}/Products?idProduct=${card.cm}`;
     const name = String(card.name || "")
       .replace(/\s*\((alternate art|alt art|signature|signed|overnumbered|showcase)[^)]*\)/gi, "")
       .trim();
@@ -252,7 +262,7 @@
     for (const c of set.cards || []) {
       const e = S.col.cards[keyOf(game, c.id)];
       if (!e || e.custom) continue;
-      const want = { sig: !!c.sig, ovr: !!c.ovr, aa: !!c.aa, rar: c.rar || "", name: c.name || e.name, no: c.no || "", img: c.img || e.img };
+      const want = { sig: !!c.sig, ovr: !!c.ovr, aa: !!c.aa, rar: c.rar || "", name: c.name || e.name, no: c.no || "", img: c.img || e.img, cm: c.cm || 0 };
       for (const [k, v] of Object.entries(want)) {
         if (e[k] !== v) {
           e[k] = v;
@@ -308,6 +318,7 @@
         ovr: !!card.ovr,
         aa: !!card.aa,
         ...(card.dex ? { dex: card.dex } : {}),
+        ...(card.cm ? { cm: card.cm } : {}),
         copies: [],
         wish: 0,
         custom: !!card.custom,
@@ -404,7 +415,7 @@
     return i;
   }
   function cardFromEntry(e) {
-    return { id: e.id, name: e.name, no: e.no, img: e.img, rar: e.rar, sig: e.sig, setId: e.setId, setName: e.setName, custom: e.custom };
+    return { id: e.id, name: e.name, no: e.no, img: e.img, rar: e.rar, sig: e.sig, ovr: e.ovr, aa: e.aa, dex: e.dex, cm: e.cm, setId: e.setId, setName: e.setName, custom: e.custom };
   }
 
   /* ================= Navigation ================= */
@@ -1226,7 +1237,7 @@
             ${card.custom ? `<span>Carte hors base</span>` : ""}
             <span>${qty ? `<b style="color:var(--owned)">${qty} possédée${qty > 1 ? "s" : ""}</b>` : "Pas encore possédée"}${value ? ` · ${eur(value)}` : ""}</span>
           </div>
-          <a class="btn small cm-link" href="${esc(cardmarketURL(game, card))}" target="_blank" rel="noopener">Voir sur Cardmarket ${ICON.ext}</a>
+          <a class="btn small cm-link" href="${esc(cardmarketURL(game, card))}" target="_blank" rel="noopener">${card.cm ? "Voir la carte sur Cardmarket" : "Chercher sur Cardmarket"} ${ICON.ext}</a>
         </div>
       </div>
 
@@ -2806,6 +2817,7 @@
     Promise.all([
       ...toSync("riftbound").map((id) => loadSet("riftbound", id).catch(() => null)),
       ...toSync("pokemon").slice(0, 60).map((id) => loadSet("pokemon", id).catch(() => null)),
+      ...toSync("yugioh").slice(0, 60).map((id) => loadSet("yugioh", id).catch(() => null)),
     ]).then(() => {
       if (S.tab === "collection" || S.tab === "wishlist") refreshKeepingScroll();
     });
