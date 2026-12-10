@@ -62,8 +62,16 @@
   };
   const SLOTS = 12; // cartes par page de binder
   const SET_PAGE = 60;
-  const APP_VERSION = "2.1";
+  const APP_VERSION = "2.2";
   const CHANGELOG = [
+    {
+      v: "2.2",
+      date: "10 décembre 2026",
+      items: [
+        "Réglages : « Ouvrir Cardmarket dans Safari » pour utiliser ta session Cardmarket de Safari",
+        "Fiche carte : bouton « Copier le lien » Cardmarket",
+      ],
+    },
     {
       v: "2.1",
       date: "10 décembre 2026",
@@ -223,6 +231,13 @@
   // Recherche Cardmarket préremplie (aucune source ne donne l'adresse exacte de chaque carte).
   // Codes de langue de Cardmarket (filtre « language » des pages produit).
   const CM_LANG = { EN: 1, FR: 2, DE: 3, ES: 4, IT: 5, CN: 6, JP: 7 };
+  // iPhone : l'app installée ouvre les liens dans une fenêtre à part, sans ta session Cardmarket de Safari.
+  // Le schéma x-safari-https:// demande à iOS d'ouvrir l'adresse directement dans Safari.
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const viaSafari = (url) => (isIOS && S.col.cmSafari ? url.replace(/^https:\/\//, "x-safari-https://") : url);
+  function cmLink(game, card, lang) {
+    return viaSafari(cardmarketURL(game, card, lang));
+  }
   function cardmarketURL(game, card, lang) {
     // Page exacte de la carte grâce à la redirection officielle de Cardmarket par n° de produit.
     if (card.cm) return `https://www.cardmarket.com/fr/${CARDMARKET[game]}/Products?idProduct=${card.cm}${CM_LANG[lang] ? `&language=${CM_LANG[lang]}` : ""}`;
@@ -1340,7 +1355,7 @@
               <div class="scan-actions">
                 <button type="button" class="btn primary" id="sc-add">+ Ajouter à ma collection</button>
                 <button type="button" class="btn" id="sc-wish">${e?.wish ? `En wishlist · ${PRIOS[e.wish]}` : "+ Mettre en wishlist"}</button>
-                <a class="btn" href="${esc(cardmarketURL(game, card))}" target="_blank" rel="noopener">Cardmarket ${ICON.ext}</a>
+                <a class="btn" href="${esc(cmLink(game, card))}" target="_blank" rel="noopener">Cardmarket ${ICON.ext}</a>
                 <button type="button" class="btn" id="sc-next">${ICON.camera} Scanner la suivante</button>
               </div>
               <button type="button" class="linkish" id="sc-back">Ce n'est pas la bonne carte ?</button></div>`
@@ -1357,12 +1372,13 @@
             ${card.custom ? `<span>Carte hors base</span>` : ""}
             <span>${qty ? `<b style="color:var(--owned)">${qty} possédée${qty > 1 ? "s" : ""}</b>` : "Pas encore possédée"}${value ? ` · ${eur(value)}` : ""}</span>
           </div>
-          <a class="btn small cm-link" href="${esc(cardmarketURL(game, card))}" target="_blank" rel="noopener">${card.cm ? "Voir la carte sur Cardmarket" : "Chercher sur Cardmarket"} ${ICON.ext}</a>
+          <div class="cm-row"><a class="btn small cm-link" href="${esc(cmLink(game, card))}" target="_blank" rel="noopener">${card.cm ? "Voir la carte sur Cardmarket" : "Chercher sur Cardmarket"} ${ICON.ext}</a>
+            <button type="button" class="btn small cm-copy" id="cm-copy" aria-label="Copier le lien Cardmarket">Copier le lien</button></div>
           ${
             card.cm
               ? `<div class="cm-langs"><span>Offres en</span>${g.langs
                   .filter((l) => CM_LANG[l])
-                  .map((l) => `<a class="chip" href="${esc(cardmarketURL(game, card, l))}" target="_blank" rel="noopener">${l}</a>`)
+                  .map((l) => `<a class="chip" href="${esc(cmLink(game, card, l))}" target="_blank" rel="noopener">${l}</a>`)
                   .join("")}</div>`
               : ""
           }
@@ -1501,6 +1517,14 @@
       save();
     });
     $("#zoom-art").onclick = () => img && openViewer(img, card.name);
+    $("#cm-copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(cardmarketURL(game, card));
+        toast("Lien copié : colle-le dans Safari");
+      } catch {
+        toast("Copie impossible sur cet appareil");
+      }
+    };
     $("#price-box")?.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-sib]");
       if (!b || b.dataset.sib === card.id) return;
@@ -2599,6 +2623,8 @@
       <div class="card-box">
         <label class="switch-row" for="show-prices"><span><b>Afficher les prix</b><br><span class="note" style="margin:0">Cote du jour de Cardmarket sur les fiches, valeur de ta collection, comparaison avec ta wishlist.</span></span>
           <input id="show-prices" type="checkbox" role="switch" ${showPrices() ? "checked" : ""}></label>
+        <label class="switch-row" for="cm-safari" style="margin-top:12px"><span><b>Ouvrir Cardmarket dans Safari</b><br><span class="note" style="margin:0">Sur iPhone, ouvre les liens dans Safari, là où tu es connecté à Cardmarket, au lieu de la fenêtre de l'app.</span></span>
+          <input id="cm-safari" type="checkbox" role="switch" ${S.col.cmSafari ? "checked" : ""}></label>
         ${showPrices() && priceDate(game) ? `<p class="note">Prix ${esc(g.label)} du ${esc(priceDate(game))}, mis à jour chaque nuit (guide des prix public de Cardmarket, en euros).</p>` : ""}
       </div>
 
@@ -2635,6 +2661,11 @@
         <p class="note">Sources : Riftcodex (Riftbound, base communautaire non officielle), YGOPRODeck (Yu-Gi-Oh), TCGdex (Pokémon).</p>
       </div>`;
 
+    $("#cm-safari").onchange = (ev) => {
+      S.col.cmSafari = ev.target.checked;
+      save();
+      toast(ev.target.checked ? "Les liens Cardmarket s'ouvriront dans Safari" : "Liens Cardmarket dans la fenêtre de l'app");
+    };
     $("#show-prices").onchange = (ev) => {
       S.col.showPrices = ev.target.checked;
       save();
