@@ -797,3 +797,32 @@ body.selecting .toast { bottom: calc(var(--tabbar-h) + env(safe-area-inset-botto
   border-top: 1px solid var(--line);
 }
 label.btn.small { display: inline-block; }
+
+/* ---------- v2.0 : cote Cardmarket ---------- */
+.price-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.price-grid div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; min-width: 0; }
+.price-grid b { display: block; font: 600 17px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+.price-grid span { font-size: 11.5px; color: var(--muted); }
+.deal { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.deal.ok { color: var(--owned); }
+.versions { display: grid; gap: 6px; }
+.version { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 6px 10px 6px 6px; }
+.version img, .version .ph { width: 38px; aspect-ratio: 63 / 88; border-radius: 4px; object-fit: cover; background: var(--surface-2); display: block; }
+.version.cur { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.version .v-name { font-size: 13px; font-weight: 600; min-width: 0; }
+.version .v-name .mono { font-weight: 500; color: var(--muted); font-size: 11.5px; }
+.version .v-price { font: 600 14px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.version .v-price small { display: block; font: 500 10px/1.2 var(--font-body); color: var(--muted); }
+.cote { font-weight: 600; color: var(--fg); }
+.cote.ok { color: var(--owned); }
+.home-total { display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 8px; }
+.home-total span { font-size: 12.5px; color: var(--muted); }
+.home-total b { font: 700 26px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; }
+.home-total small { font-size: 11.5px; color: var(--muted); }
+.home-stat .val { display: block; margin-top: 4px; font: 600 13px/1.2 var(--font-mono); color: var(--fg); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; }
+.switch-row input { flex: none; appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); position: relative; transition: background 0.15s; cursor: pointer; }
+.switch-row input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.15s; }
+.switch-row input:checked { background: var(--owned); border-color: var(--owned); }
+.switch-row input:checked::after { transform: translateX(20px); }
+.version .v-name .mono { white-space: nowrap; }

@@ -486,9 +486,12 @@ async function cardmarketProducts(game) {
   return list.filter((p) => p && p.idProduct);
 }
 
-// Riftbound : identifiants de rbjson (AllPrintings), puis carte de base, puis nom unique.
+// Riftbound : Cardmarket crée un produit par version (normale, alt art, overnumber, signée), tous sous le même nom,
+// dans l'ordre d'impression. On reconnaît l'extension de chaque set, puis on associe les versions dans l'ordre
+// (numéro, lettre, signée) aux produits du même nom triés par n° de produit. Les identifiants de rbjson, quand
+// ils existent, priment.
 async function attachRiftbound(sets, products) {
-  const ids = new Map();
+  const exact = new Map();
   try {
     const body = await getJSON("https://github.com/ArthurG-data/rbjson/releases/latest/download/AllPrintings.json", { tries: 2 });
     for (const pr of Object.values(body?.data || {})) {
@@ -496,34 +499,60 @@ async function attachRiftbound(sets, products) {
       const cm = pr.identifiers?.cardmarketProductIds?.[0];
       if (!cm || !pr.id) continue;
       const m = /^([A-Z0-9]+)-0*(\d+)([a-z]?)(\*?)$/i.exec(pr.id);
-      if (m) ids.set(`${m[1].toLowerCase()}|${m[2]}${m[3].toLowerCase()}${m[4]}`, +cm);
+      if (m) exact.set(`${m[1].toLowerCase()}|${m[2]}${m[3].toLowerCase()}${m[4]}`, +cm);
     }
   } catch (e) {
     console.log(`  rbjson indisponible (${e.message})`);
   }
-  const byName = new Map();
+  const byExpName = new Map(); // idExpansion -> nom -> [produits triés]
+  const expsByName = new Map();
   for (const p of products) {
     const k = baseName(p.name);
-    byName.set(k, [...(byName.get(k) || []), p]);
+    if (!byExpName.has(p.idExpansion)) byExpName.set(p.idExpansion, new Map());
+    const m = byExpName.get(p.idExpansion);
+    m.set(k, [...(m.get(k) || []), p]);
+    expsByName.set(k, new Set([...(expsByName.get(k) || []), p.idExpansion]));
   }
+  for (const m of byExpName.values()) for (const l of m.values()) l.sort((a, b) => a.idProduct - b.idProduct);
+  const parse = (c) => {
+    const m = /^([a-z0-9]+)-0*(\d+)([a-z]?)(\*?)-/.exec(String(c.id).toLowerCase().replace("-star-", "*-"));
+    return m ? { set: m[1], num: +m[2], letter: m[3], star: m[4] } : null;
+  };
+  let zipped = 0;
   for (const s of sets) {
-    for (const c of s.cards) {
-      const m = /^([a-z0-9]+)-0*(\d+)([a-z]?)(\*?)-/.exec(String(c.id).toLowerCase().replace("-star-", "*-"));
-      if (m) c.cm = ids.get(`${m[1]}|${m[2]}${m[3]}${m[4]}`) || ids.get(`${m[1]}|${m[2]}`) || 0;
-    }
-    // Versions alternatives / overnumber / signées : même page que la carte de base du set (même nom).
-    const baseCm = new Map();
-    for (const c of s.cards) if (c.cm && !baseCm.has(baseName(c.name))) baseCm.set(baseName(c.name), c.cm);
-    for (const c of s.cards) {
-      let cm = c.cm || baseCm.get(baseName(c.name)) || 0;
-      if (!cm) {
-        const cands = byName.get(baseName(c.name)) || [];
-        if (cands.length) cm = Math.min(...cands.map((p) => +p.idProduct)); // même carte : sa première version
+    // extension Cardmarket de ce set : celle qui partage le plus de noms
+    const names = [...new Set(s.cards.map((c) => baseName(c.name)))];
+    const votes = new Map();
+    for (const n of names) for (const e of expsByName.get(n) || []) votes.set(e, (votes.get(e) || 0) + 1);
+    const exp = [...votes].sort((a, b) => b[1] - a[1])[0];
+    const expMap = exp && exp[1] >= Math.min(3, names.length) ? byExpName.get(exp[0]) : null;
+    const groups = new Map();
+    for (const c of s.cards) groups.set(baseName(c.name), [...(groups.get(baseName(c.name)) || []), c]);
+    for (const [name, cards] of groups) {
+      cards.sort((a, b) => {
+        const pa = parse(a) || { num: a.n || 0, letter: "", star: "" };
+        const pb = parse(b) || { num: b.n || 0, letter: "", star: "" };
+        return pa.num - pb.num || pa.letter.localeCompare(pb.letter) || pa.star.localeCompare(pb.star);
+      });
+      const prods = expMap?.get(name) || [];
+      if (prods.length >= cards.length) {
+        cards.forEach((c, i) => (c.cm = prods[i].idProduct));
+        zipped += cards.length;
+      } else if (prods.length) {
+        cards[0].cm = prods[0].idProduct;
       }
-      if (cm) c.cm = cm;
-      else delete c.cm;
+      for (const c of cards) {
+        const p = parse(c);
+        const ex = p && exact.get(`${p.set}|${p.num}${p.letter}${p.star}`);
+        if (ex) c.cm = ex;
+      }
+      // version restée sans produit : page de la carte de base
+      const base = cards.find((c) => c.cm)?.cm;
+      for (const c of cards) if (!c.cm && base) c.cm = base;
+      for (const c of cards) if (!c.cm) delete c.cm;
     }
   }
+  console.log(`  Riftbound : ${zipped} versions associées une à une à leur produit Cardmarket`);
 }
 
 // Yu-Gi-Oh : chaque extension Cardmarket est reconnue par les noms de cartes qu'elle partage avec un set du catalogue.
@@ -564,31 +593,28 @@ async function attachCardmarket(game, sets) {
     console.log(`  Catalogue Cardmarket ${game} indisponible (${e.message})`);
   }
   if (game === "riftbound") await attachRiftbound(sets, products);
-  // ---- DIAGNOSTIC TEMPORAIRE (versions Riftbound et guide des prix) ----
-  if (process.env.GITHUB_ACTIONS && game === "riftbound") {
-    const enc = (t) => String(t).slice(0, 3800).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-    let guide = null;
-    try {
-      guide = await getJSON(`https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_22.json`, { tries: 2 });
-    } catch (e) {
-      console.log(`::notice title=DIAG guide::${enc(e.message)}`);
-    }
-    const pg = new Map((guide?.priceGuides || guide || []).map?.((g) => [g.idProduct, g]) || []);
-    console.log(`::notice title=DIAG guide clés::${enc(JSON.stringify(Object.keys(guide || {})) + "\n" + JSON.stringify((guide?.priceGuides || [])[0]))}`);
-    console.log(`::notice title=DIAG produit::${enc(JSON.stringify(products[0]) + "\n" + JSON.stringify(products[products.length - 1]))}`);
-    const groups = new Map();
-    for (const p of products) {
-      const k = `${p.idExpansion}|${baseName(p.name)}`;
-      groups.set(k, [...(groups.get(k) || []), p]);
-    }
-    const multi = [...groups.values()].filter((l) => l.length >= 3).slice(0, 14);
-    console.log(`::notice title=DIAG versions (${[...groups.values()].filter((l) => l.length > 1).length} cartes multi-produits)::${enc(multi.map((l) => l.map((p) => `${p.idProduct} «${p.name}» exp ${p.idExpansion} trend ${pg.get(p.idProduct)?.trend ?? "?"}`).join("\n")).join("\n--\n"))}`);
-    const ven = sets.find((x) => x.id === "ven") || sets[0];
-    const samp = ven.cards.filter((c) => c.sig || c.ovr || c.aa).slice(0, 12).map((c) => `${c.id} ${c.name} cm=${c.cm}`);
-    console.log(`::notice title=DIAG nos variantes::${enc(samp.join("\n"))}`);
-  }
   if (game === "yugioh" && products.length) attachYugioh(sets, products);
   const all = sets.flatMap((s) => s.cards);
+  // Cote du jour (guide des prix public de Cardmarket) pour les produits utilisés par le catalogue.
+  try {
+    const guide = await getJSON(`https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_${CM_GAME[game]}.json`, { tries: 2 });
+    const used = new Set(all.map((c) => c.cm).filter(Boolean));
+    const r = (v) => (typeof v === "number" && v > 0 ? Math.round(v * 100) / 100 : 0);
+    const p = {};
+    for (const g of guide?.priceGuides || []) {
+      if (!used.has(g.idProduct)) continue;
+      const row = [r(g.trend), r(g.avg30), r(g.low), r(g["trend-foil"])];
+      if (row.some(Boolean)) p[g.idProduct] = row;
+    }
+    await writeJSON(join(OUT, game, "prices.json"), { updated: guide?.createdAt || new Date().toISOString(), p });
+    console.log(`  Cote Cardmarket ${game} : ${Object.keys(p).length} produits`);
+  } catch (e) {
+    console.log(`  Guide des prix ${game} indisponible (${e.message})`);
+    if (PAGES_URL) {
+      const prev = await getJSON(`${PAGES_URL}/data/${game}/prices.json`, { tries: 1 }).catch(() => null);
+      if (prev) await writeJSON(join(OUT, game, "prices.json"), prev);
+    }
+  }
   const n = all.filter((c) => c.cm).length;
   const msg = `${n} cartes sur ${all.length} avec un lien direct (${Math.round((n / Math.max(1, all.length)) * 100)} %) · catalogue Cardmarket : ${products.length} produits`;
   console.log(process.env.GITHUB_ACTIONS ? `::notice title=Cardmarket ${game}::${msg}` : `  Cardmarket ${game} : ${msg}`);
@@ -620,6 +646,10 @@ for (const [game, fn] of Object.entries(games)) {
     }
   }
   const stats = await writeGame(game, sets);
+  if (source !== "live" && PAGES_URL) {
+    const prev = await getJSON(`${PAGES_URL}/data/${game}/prices.json`, { tries: 1 }).catch(() => null);
+    if (prev) await writeJSON(join(OUT, game, "prices.json"), prev);
+  }
   if (game === "pokemon" && source !== "live" && PAGES_URL) {
     const sp = await getJSON(`${PAGES_URL}/data/pokemon/species.json`, { tries: 1 }).catch(() => null);
     if (sp) await writeJSON(join(OUT, "pokemon", "species.json"), sp);

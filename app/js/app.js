@@ -62,8 +62,19 @@
   };
   const SLOTS = 12; // cartes par page de binder
   const SET_PAGE = 60;
-  const APP_VERSION = "1.9";
+  const APP_VERSION = "2.0";
   const CHANGELOG = [
+    {
+      v: "2.0",
+      date: "10 décembre 2026",
+      items: [
+        "Cote Cardmarket du jour sur chaque fiche : tendance, moyenne 30 jours, prix le plus bas, foil",
+        "Riftbound : chaque version d'une carte (normale, alt art, overnumber, signée) a son propre prix, avec la comparaison directement sur la fiche",
+        "Accueil : valeur estimée de ta collection, au total et par jeu",
+        "Wishlist : cote affichée, en vert quand elle passe sous ton prix max",
+        "Réglages : option pour afficher ou masquer les prix",
+      ],
+    },
     {
       v: "1.9",
       date: "10 décembre 2026",
@@ -371,6 +382,47 @@
   function entryValue(e) {
     return e.copies.reduce((n, c) => n + (c.qty || 0) * (Number(c.price) || 0), 0);
   }
+
+  /* ---------- Cote Cardmarket (guide des prix publié chaque jour) ---------- */
+  const showPrices = () => S.col.showPrices !== false;
+  const prices = {}; // jeu -> { updated, p: { idProduct: [tendance, moyenne 30 j, plus bas, tendance foil] } }
+  const pricesLoading = {};
+  function loadPrices(game) {
+    if (prices[game]) return Promise.resolve(prices[game]);
+    if (!pricesLoading[game])
+      pricesLoading[game] = fetchJSON(`data/${game}/prices.json`)
+        .catch(() => ({ updated: "", p: {} }))
+        .then((d) => (prices[game] = d));
+    return pricesLoading[game];
+  }
+  // Charge la cote des jeux demandés puis redessine une fois la vue courante.
+  function needPrices(games) {
+    if (!showPrices()) return;
+    const missing = games.filter((g) => !prices[g]);
+    if (!missing.length) return;
+    const tab = S.tab;
+    Promise.all(missing.map(loadPrices)).then(() => {
+      if (S.tab === tab && !S.sheet) refreshKeepingScroll();
+    });
+  }
+  function priceOf(game, cm) {
+    const v = cm && prices[game]?.p?.[cm];
+    return v ? { trend: v[0] || 0, avg30: v[1] || 0, low: v[2] || 0, foil: v[3] || 0 } : null;
+  }
+  // Prix unitaire retenu pour un exemplaire : ton prix saisi, sinon la tendance Cardmarket (foil si l'exemplaire est foil).
+  function copyUnit(e, c) {
+    if (Number(c.price) > 0) return Number(c.price);
+    if (!showPrices()) return 0;
+    const p = priceOf(e.game, e.cm);
+    if (!p) return 0;
+    return (/foil/i.test(c.ver || "") && p.foil) || p.trend || p.avg30 || 0;
+  }
+  const estValue = (e) => e.copies.reduce((n, c) => n + (c.qty || 0) * copyUnit(e, c), 0);
+  const priceDate = (game) => {
+    const d = prices[game]?.updated;
+    const t = d ? new Date(String(d).replace(" ", "T")) : null;
+    return t && !isNaN(t) ? t.toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
+  };
 
   function isSigned(e) {
     return !!e.sig || /✍|\*/.test(e.no || "") || /\b(signed|signature)\b/i.test(`${e.name} ${e.rar}`);
@@ -1073,6 +1125,65 @@
     if (ev.key === "Escape" && S.sheet) closeSheet();
   });
 
+  const cleanName = (n) => norm(String(n || "").replace(/\s*\([^)]*\)\s*$/, ""));
+  // Autres versions de la carte dans le même set (Riftbound : normale, alt art, overnumber, signée).
+  function siblingsOf(game, card) {
+    const set = cat(game).setData.get(card.setId);
+    if (!set || card.custom) return null;
+    const k = cleanName(card.name);
+    const list = set.cards.filter((c) => cleanName(c.name) === k);
+    return list.length > 1 ? list : [];
+  }
+  function priceBoxHTML(game, card) {
+    if (!prices[game]) {
+      loadPrices(game).then(() => {
+        const box = $("#price-box");
+        if (box && S.sheet?.card?.id === card.id) box.innerHTML = priceBoxHTML(game, card);
+      });
+      return `<p class="label">Cote Cardmarket</p><p class="note" style="margin:0">Chargement de la cote…</p>`;
+    }
+    let sibs = siblingsOf(game, card);
+    if (sibs === null && card.setId && !card.custom) {
+      loadSet(game, card.setId)
+        .then(() => {
+          const box = $("#price-box");
+          if (box && S.sheet?.card?.id === card.id) box.innerHTML = priceBoxHTML(game, card);
+        })
+        .catch(() => {});
+      sibs = [];
+    }
+    const p = priceOf(game, card.cm);
+    const e = entry(game, card.id);
+    let html = `<p class="label">Cote Cardmarket${priceDate(game) ? ` · ${priceDate(game)}` : ""}</p>`;
+    if (!card.cm) html += `<p class="note" style="margin:0">Pas de cote : cette carte n'a pas de correspondance sur Cardmarket.</p>`;
+    else if (!p) html += `<p class="note" style="margin:0">Pas encore de prix pour ce produit sur Cardmarket.</p>`;
+    else {
+      const under = e?.wish && e.maxPrice && p.trend && p.trend <= e.maxPrice;
+      html += `<div class="price-grid">
+        <div><b>${p.trend ? money(p.trend) : "—"}</b><span>tendance</span></div>
+        <div><b>${p.avg30 ? money(p.avg30) : "—"}</b><span>moyenne 30 j</span></div>
+        <div><b>${p.low ? money(p.low) : "—"}</b><span>prix le plus bas</span></div>
+        ${p.foil ? `<div><b>${money(p.foil)}</b><span>tendance foil</span></div>` : ""}
+      </div>
+      ${e?.wish && e.maxPrice && p.trend ? `<p class="deal ${under ? "ok" : ""}">${under ? `Sous ton prix max (${money(e.maxPrice)})` : `Au-dessus de ton prix max (${money(e.maxPrice)})`}</p>` : ""}`;
+    }
+    if (sibs?.length) {
+      html += `<p class="label" style="margin-top:14px">Versions de cette carte</p><div class="versions">${sibs
+        .map((c) => {
+          const q = priceOf(game, c.cm);
+          const cur = c.id === card.id;
+          const shared = sibs.some((o) => o !== c && o.cm && o.cm === c.cm);
+          return `<button type="button" class="version ${cur ? "cur" : ""}" data-sib="${esc(c.id)}">
+            ${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy" onerror="this.remove()">` : "<span class='ph'></span>"}
+            <span class="v-name">${esc(rarityOf(c, game) || c.rar || "Normale")}<br><span class="mono">${esc(c.no || "")}</span></span>
+            <span class="v-price">${q?.trend ? money(q.trend) : "—"}${shared ? "<small>prix commun</small>" : ""}</span>
+          </button>`;
+        })
+        .join("")}</div>`;
+    }
+    return html;
+  }
+
   // Visuel en grand : un appui ou un glissement vers le bas le ferme.
   function openViewer(src, alt) {
     const v = document.createElement("div");
@@ -1241,6 +1352,8 @@
         </div>
       </div>
 
+      ${showPrices() ? `<div class="sheet-section" id="price-box">${priceBoxHTML(game, card)}</div>` : ""}
+
       <div class="sheet-section">
         <p class="label">Mes exemplaires</p>
         <div id="copies">
@@ -1371,6 +1484,18 @@
       save();
     });
     $("#zoom-art").onclick = () => img && openViewer(img, card.name);
+    $("#price-box")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-sib]");
+      if (!b || b.dataset.sib === card.id) return;
+      const set = cat(game).setData.get(card.setId);
+      const sib = set?.cards.find((c) => c.id === b.dataset.sib);
+      if (!sib) return;
+      const e0 = entry(game, card.id);
+      if (e0) cleanup(e0);
+      S.sheet = { game, card: { ...sib, setId: card.setId, setName: card.setName } };
+      drawSheet();
+      sheetEl.scrollTop = 0;
+    });
     $("#sheet-binders")?.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-b]");
       if (!btn) return;
@@ -1528,13 +1653,14 @@
     if (game === "pokemon" && !S.species) loadSpecies().then(() => S.tab === "collection" && S.game === "pokemon" && drawCollectionList(gameEntries(game).filter((e) => ownedQty(e) > 0)));
     const owned = gameEntries(game).filter((e) => ownedQty(e) > 0);
     const copies = owned.reduce((n, e) => n + ownedQty(e), 0);
-    const value = owned.reduce((n, e) => n + entryValue(e), 0);
+    const value = owned.reduce((n, e) => n + (showPrices() ? estValue(e) : entryValue(e)), 0);
+    needPrices([game]);
     view.innerHTML = `
       <div class="view-head"><h2>Ma collection</h2></div>
       <div class="stats">
         <div class="stat"><b>${owned.length}</b><span>cartes uniques</span></div>
         <div class="stat"><b>${copies}</b><span>exemplaires</span></div>
-        <div class="stat"><b>${value ? eur(value).replace(/\s?€/, "") : "—"}</b><span>valeur € (saisie)</span></div>
+        <div class="stat"><b>${value ? eur(value).replace(/\s?€/, "") : "—"}</b><span>${showPrices() ? "valeur € estimée" : "valeur € (saisie)"}</span></div>
       </div>
       <input id="col-search" class="search" type="search" placeholder="Chercher dans ma collection…" autocomplete="off" value="${esc(S.listQuery)}">
       <div class="toolbar" id="col-sort"><span class="sub" style="color:var(--muted);font-size:13px">Classer par</span>
@@ -1607,7 +1733,8 @@
       html += `<p class="label">${esc(label(name))} · ${items.length}</p><div class="rows">${items
         .map((e) => {
           const v = entryValue(e);
-          return rowHTML(e, `×${ownedQty(e)}${v ? `<br>${eur(v)}` : ""}`);
+          const est = showPrices() ? estValue(e) : 0;
+          return rowHTML(e, `×${ownedQty(e)}${showPrices() ? (est ? `<br>${eur(est)}` : "") : v ? `<br>${eur(v)}` : ""}`);
         })
         .join("")}</div>`;
     }
@@ -1722,15 +1849,24 @@
   }
 
   function homeStatsHTML() {
-    return `<p class="label">Mes collections</p><div class="home-stats">${Object.entries(GAMES)
+    const withCards = Object.keys(GAMES).filter((g) => gameEntries(g).some((e) => ownedQty(e) > 0));
+    needPrices(withCards);
+    let total = 0;
+    const tiles = Object.entries(GAMES)
       .map(([g, info]) => {
         const list = gameEntries(g);
-        const owned = list.filter((e) => ownedQty(e) > 0).length;
+        const ownedList = list.filter((e) => ownedQty(e) > 0);
+        const owned = ownedList.length;
         const wish = list.filter((e) => e.wish > 0).length;
+        const val = showPrices() ? ownedList.reduce((n, e) => n + estValue(e), 0) : 0;
+        total += val;
         return `<button type="button" class="stat home-stat" data-goto="${g}" style="--game:${{ riftbound: "#d9b45a", yugioh: "#a985f0", pokemon: "#ff6a55" }[g]}">
-          <span class="g">${esc(info.label)}</span><b>${owned}</b><span>${owned > 1 ? "cartes" : "carte"} · ${wish} en wishlist</span></button>`;
+          <span class="g">${esc(info.label)}</span><b>${owned}</b><span>${owned > 1 ? "cartes" : "carte"} · ${wish} en wishlist</span>
+          ${showPrices() ? `<span class="val">${val ? `≈ ${eur(val)}` : "—"}</span>` : ""}</button>`;
       })
-      .join("")}</div>`;
+      .join("");
+    const head = showPrices() && total ? `<div class="home-total"><span>Valeur estimée de ta collection</span><b>${eur(total)}</b><small>Cote Cardmarket du jour, ou ton prix quand tu l'as saisi</small></div>` : "";
+    return `<p class="label">Mes collections</p>${head}<div class="home-stats">${tiles}</div>`;
   }
 
   function renderBinder(b) {
@@ -2163,7 +2299,12 @@
       return;
     }
     let html = "";
-    const endOf = (e) => `${ownedQty(e) ? `déjà ×${ownedQty(e)}<br>` : ""}${e.maxPrice ? `max ${money(e.maxPrice)}<br>` : ""}<span class="prio p${e.wish}">${PRIOS[e.wish]}</span>`;
+    needPrices([game]);
+    const endOf = (e) => {
+      const p = showPrices() ? priceOf(game, e.cm) : null;
+      const deal = p?.trend && e.maxPrice ? (p.trend <= e.maxPrice ? "ok" : "ko") : "";
+      return `${ownedQty(e) ? `déjà ×${ownedQty(e)}<br>` : ""}${p?.trend ? `<span class="cote ${deal}">${money(p.trend)}</span><br>` : ""}${e.maxPrice ? `max ${money(e.maxPrice)}<br>` : ""}<span class="prio p${e.wish}">${PRIOS[e.wish]}</span>`;
+    };
     if (S.wishSort === "price") {
       const items = [...wished].sort((a, b) => (b.maxPrice ?? -1) - (a.maxPrice ?? -1) || b.wish - a.wish || a.name.localeCompare(b.name));
       const priced = items.filter((e) => e.maxPrice).length;
@@ -2173,7 +2314,7 @@
       const items = wished.filter((e) => e.wish === p).sort((a, b) => a.setName.localeCompare(b.setName) || String(a.no).localeCompare(String(b.no), "en", { numeric: true }));
       if (!items.length) continue;
       html += `<p class="label">Priorité ${PRIOS[p].toLowerCase()} · ${items.length}</p><div class="rows">${items
-        .map((e) => rowHTML(e, `${ownedQty(e) ? `déjà ×${ownedQty(e)}<br>` : ""}${e.maxPrice ? `max ${money(e.maxPrice)}<br>` : ""}<span class="prio p${p}">${PRIOS[p]}</span>`))
+        .map((e) => rowHTML(e, endOf(e)))
         .join("")}</div>`;
     }
     box.innerHTML = html;
@@ -2437,6 +2578,13 @@
         </div>
       </div>
 
+      <p class="label">Cote Cardmarket</p>
+      <div class="card-box">
+        <label class="switch-row" for="show-prices"><span><b>Afficher les prix</b><br><span class="note" style="margin:0">Cote du jour de Cardmarket sur les fiches, valeur de ta collection, comparaison avec ta wishlist.</span></span>
+          <input id="show-prices" type="checkbox" role="switch" ${showPrices() ? "checked" : ""}></label>
+        ${showPrices() && priceDate(game) ? `<p class="note">Prix ${esc(g.label)} du ${esc(priceDate(game))}, mis à jour chaque nuit (guide des prix public de Cardmarket, en euros).</p>` : ""}
+      </div>
+
       <p class="label">Sauvegarde</p>
       <div class="card-box">
         <p>Ta collection est enregistrée sur cet iPhone uniquement (${total.length} fiche${total.length > 1 ? "s" : ""}, tous jeux confondus). Exporte une sauvegarde de temps en temps et range-la dans iCloud Drive.</p>
@@ -2470,6 +2618,13 @@
         <p class="note">Sources : Riftcodex (Riftbound, base communautaire non officielle), YGOPRODeck (Yu-Gi-Oh), TCGdex (Pokémon).</p>
       </div>`;
 
+    $("#show-prices").onchange = (ev) => {
+      S.col.showPrices = ev.target.checked;
+      save();
+      toast(ev.target.checked ? "Prix affichés" : "Prix masqués");
+      if (ev.target.checked) loadPrices(game).then(() => S.tab === "settings" && renderSettings());
+      else renderSettings();
+    };
     for (const f of ["lang", "ver", "cond"]) {
       $(`#def-${f}`).onchange = (ev) => {
         S.col.defaults[game] = { ...(S.col.defaults[game] || {}), [f]: ev.target.value };
@@ -2819,7 +2974,7 @@
       ...toSync("pokemon").slice(0, 60).map((id) => loadSet("pokemon", id).catch(() => null)),
       ...toSync("yugioh").slice(0, 60).map((id) => loadSet("yugioh", id).catch(() => null)),
     ]).then(() => {
-      if (S.tab === "collection" || S.tab === "wishlist") refreshKeepingScroll();
+      if (["home", "collection", "wishlist"].includes(S.tab) && !S.sheet) refreshKeepingScroll();
     });
   })();
 })();
