@@ -546,9 +546,13 @@ async function attachRiftbound(sets, products) {
         const ex = p && exact.get(`${p.set}|${p.num}${p.letter}${p.star}`);
         if (ex) c.cm = ex;
       }
-      // version restée sans produit : page de la carte de base
+      // version restée sans produit : page de la carte de base, sinon même nom dans une autre extension
       const base = cards.find((c) => c.cm)?.cm;
       for (const c of cards) if (!c.cm && base) c.cm = base;
+      if (!base) {
+        const any = [...(expsByName.get(name) || [])].flatMap((e) => byExpName.get(e)?.get(name) || []);
+        if (any.length) for (const c of cards) c.cm = Math.min(...any.map((p) => p.idProduct));
+      }
       for (const c of cards) if (!c.cm) delete c.cm;
     }
   }
