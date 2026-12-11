@@ -832,3 +832,17 @@ label.btn.small { display: inline-block; }
 
 .cm-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .cm-row .cm-link { margin-top: 0; }
+
+/* ---------- v2.3 : résultats de recherche en grille ---------- */
+.hits-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 22px 0 10px; }
+.hits-head .label { margin: 0; }
+.seg.hit-view { grid-template-columns: repeat(3, auto); padding: 3px; gap: 2px; }
+.seg.hit-view button { padding: 6px 10px; font-size: 12.5px; }
+.hit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.hit-grid.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 600px) { .hit-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } .hit-grid.g4 { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+.hit-grid.g4 .badge, .hit-grid.g4 .star { transform: scale(0.85); transform-origin: top right; }
+.hit-grid.g4 .star { transform-origin: top left; }
+.hit-grid .ph { font-size: 10.5px; }
+.hit-grid .art img { position: relative; z-index: 1; }
+.hit-grid .badge, .hit-grid .star { z-index: 2; }

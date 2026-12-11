@@ -62,8 +62,16 @@
   };
   const SLOTS = 12; // cartes par page de binder
   const SET_PAGE = 60;
-  const APP_VERSION = "2.2";
+  const APP_VERSION = "2.3";
   const CHANGELOG = [
+    {
+      v: "2.3",
+      date: "11 décembre 2026",
+      items: [
+        "Recherche de cartes (Sets) : affichage en grille de visuels, 3 ou 4 par ligne, ou en liste avec le détail ; ton choix est mémorisé",
+        "Jusqu'à 120 résultats par recherche",
+      ],
+    },
     {
       v: "2.2",
       date: "10 décembre 2026",
@@ -670,14 +678,36 @@
     for (const row of idx) {
       if (norm(row[1]).includes(q) || norm(row[3]).includes(q)) {
         hits.push(row);
-        if (hits.length >= 60) break;
+        if (hits.length >= 120) break;
       }
     }
     if (!hits.length) {
       hitsBox.innerHTML = $(".set-list") ? "" : `<div class="empty"><strong>Rien trouvé</strong>Aucun set ni aucune carte ne correspond à « ${esc(S.setQuery)} ».</div>`;
       return;
     }
-    hitsBox.innerHTML = `<p class="label">Cartes${hits.length >= 60 ? " (60 premiers résultats)" : ""}</p><div class="rows">${hits
+    const mode = S.col.hitView || "g3";
+    const head = `<div class="hits-head"><p class="label">Cartes${hits.length >= 120 ? " (120 premiers résultats)" : ` · ${hits.length}`}</p>
+      <div class="seg hit-view" role="group" aria-label="Affichage des résultats">
+        <button type="button" data-hv="g3" aria-pressed="${mode === "g3"}">3 par ligne</button>
+        <button type="button" data-hv="g4" aria-pressed="${mode === "g4"}">4 par ligne</button>
+        <button type="button" data-hv="list" aria-pressed="${mode === "list"}">Liste</button>
+      </div></div>`;
+    if (mode !== "list") {
+      hitsBox.innerHTML = `${head}<div class="hit-grid ${mode === "g4" ? "g4" : ""}">${hits
+        .map(([id, name, setId, no, img]) => {
+          const e = entry(game, id);
+          const qty = ownedQty(e);
+          const pic = e?.img || img;
+          return `<button type="button" class="pocket ${qty ? "" : "missing"}" data-hit="${esc(id)}" data-hit-set="${esc(setId)}" aria-label="${esc(name)} ${esc(no)}">
+            <span class="art"><span class="ph">${esc(name)}</span>${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ""}
+              ${qty ? `<span class="badge">${qty}</span>` : ""}${e?.wish ? `<span class="star">${ICON.star}</span>` : ""}</span>
+          </button>`;
+        })
+        .join("")}</div>`;
+      bindHitView(game, q);
+      return;
+    }
+    hitsBox.innerHTML = `${head}<div class="rows">${hits
       .map(([id, name, setId, no, img]) => {
         const e = entry(game, id);
         const qty = ownedQty(e);
@@ -689,6 +719,16 @@
         </button>`;
       })
       .join("")}</div>`;
+    bindHitView(game, q);
+  }
+  function bindHitView(game, q) {
+    view.querySelector(".hit-view")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-hv]");
+      if (!b || b.dataset.hv === (S.col.hitView || "g3")) return;
+      S.col.hitView = b.dataset.hv;
+      save();
+      drawCardHits(game, q);
+    });
   }
 
   view.addEventListener("click", async (ev) => {
